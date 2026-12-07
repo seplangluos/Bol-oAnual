@@ -567,7 +567,6 @@
 <body>
     <div class="container">
         <div class="sidebar">
-            <!-- SELETOR DE BOLÃO NO MENU INICIAL -->
             <div class="bolao-selector-box">
                 <label for="globalBolaoSelect">🏆 Bolão Selecionado</label>
                 <select id="globalBolaoSelect" onchange="selectBolao(this.value)">
@@ -720,7 +719,6 @@
                 </div>
 
                 <div id="adminPanel" style="display: none;">
-                    <!-- GERENCIADOR DE BOLÕES ANUAIS -->
                     <div class="bolao-manager-card">
                         <h3 style="margin-top: 0;">🏆 Gerenciar Edições de Bolão (Anuais)</h3>
                         <p style="color: #4a5568; font-size: 13px; margin-bottom: 15px;">
@@ -815,44 +813,48 @@
         let currentEditingWeek = null;
         let currentPredictionWeek = null;
 
-        // CONTROLE DE BOLÕES (2026 LEGADO + NOVOS BOLÕES ISOLADOS)
-        const LEGACY_BOLAO_ID = 'legacy_2026';
-        let currentBolaoId = localStorage.getItem('selectedBolaoId') || LEGACY_BOLAO_ID;
-        let boloesCatalog = {
-            [LEGACY_BOLAO_ID]: { name: 'Bolão 2026 (Histórico)', isLegacy: true, createdAt: 0 }
-        };
+        function escapeFilterHtml(value) {
+            if (value === null || value === undefined) return "";
+            const div = document.createElement("div");
+            div.textContent = String(value);
+            return div.innerHTML.replace(/"/g, "" );
+        }
 
-        // Retorna a referência correta do Firebase de acordo com o bolão selecionado
+        // CONTROLE DE BOLÕES (2026 LEGADO + NOVOS BOLÕES ISOLADOS)
+        const LEGACY_BOLAO_ID = "legacy_2026";
+        let currentBolaoId = localStorage.getItem("selectedBolaoId") || LEGACY_BOLAO_ID;
+        let boloesCatalog = {};
+        boloesCatalog[LEGACY_BOLAO_ID] = { name: "Bolão 2026 (Histórico)", isLegacy: true, createdAt: 0 };
+
         function getBolaoRef(subPath) {
             if (currentBolaoId === LEGACY_BOLAO_ID) {
                 return db.ref(subPath);
             }
-            return db.ref(`boloes/${currentBolaoId}/${subPath}`);
+            return db.ref("boloes/" + currentBolaoId + "/" + subPath);
         }
 
-        // Gerenciador de listeners ativos para evitar duplicidade ao trocar de bolão
         const activeListeners = [];
         function trackListener(ref, eventType, callback, errorCallback) {
             ref.on(eventType, callback, errorCallback);
-            activeListeners.push({ ref, eventType, callback });
+            activeListeners.push({ ref: ref, eventType: eventType, callback: callback });
         }
 
         function clearActiveBolaoListeners() {
             while (activeListeners.length > 0) {
-                const { ref, eventType, callback } = activeListeners.pop();
-                ref.off(eventType, callback);
+                const item = activeListeners.pop();
+                item.ref.off(item.eventType, item.callback);
             }
         }
 
-        // Inicializa o catálogo de bolões a partir do Firebase
         function initBoloesCatalog() {
-            db.ref('boloes_meta').on('value', snapshot => {
+            db.ref("boloes_meta").on("value", function(snapshot) {
                 const remoteMeta = snapshot.val() || {};
-                boloesCatalog = {
-                    [LEGACY_BOLAO_ID]: { name: 'Bolão 2026 (Histórico)', isLegacy: true, createdAt: 0 }
-                };
+                boloesCatalog = {};
+                boloesCatalog[LEGACY_BOLAO_ID] = { name: "Bolão 2026 (Histórico)", isLegacy: true, createdAt: 0 };
 
-                Object.entries(remoteMeta).forEach(([id, data]) => {
+                Object.entries(remoteMeta).forEach(function(entry) {
+                    const id = entry[0];
+                    const data = entry[1];
                     boloesCatalog[id] = {
                         name: data.name || id,
                         isLegacy: false,
@@ -860,84 +862,95 @@
                     };
                 });
 
-                // Se o bolão salvo no localStorage foi excluído, volta para o 2026
                 if (!boloesCatalog[currentBolaoId]) {
                     currentBolaoId = LEGACY_BOLAO_ID;
-                    localStorage.setItem('selectedBolaoId', currentBolaoId);
+                    localStorage.setItem("selectedBolaoId", currentBolaoId);
                 }
 
+                renderBolaoSelectors();
+                updateBolaoBadges();
+            }, function(error) {
+                console.warn("Aviso ao ler boloes_meta:", error.message);
                 renderBolaoSelectors();
                 updateBolaoBadges();
             });
         }
 
         function renderBolaoSelectors() {
-            const sortedBoloes = Object.entries(boloesCatalog).sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0));
-            const optionsHtml = sortedBoloes.map(([id, info]) =>
-                `<option value="${escapeFilterHtml(id)}" ${id === currentBolaoId ? 'selected' : ''}>${escapeFilterHtml(info.name)}</option>`
-            ).join('');
+            const sortedBoloes = Object.entries(boloesCatalog).sort(function(a, b) {
+                return (a[1].createdAt || 0) - (b[1].createdAt || 0);
+            });
 
-            const globalSelect = document.getElementById('globalBolaoSelect');
-            const dashSelect = document.getElementById('dashboardBolaoSelect');
+            const optionsHtml = sortedBoloes.map(function(entry) {
+                const id = entry[0];
+                const info = entry[1];
+                const sel = id === currentBolaoId ? "selected" : "";
+                return "<option value=\"" + escapeFilterHtml(id) + "\" " + sel + ">" + escapeFilterHtml(info.name) + "</option>";
+            }).join("");
+
+            const globalSelect = document.getElementById("globalBolaoSelect");
+            const dashSelect = document.getElementById("dashboardBolaoSelect");
             if (globalSelect) globalSelect.innerHTML = optionsHtml;
             if (dashSelect) dashSelect.innerHTML = optionsHtml;
 
-            // Renderiza chips na tela de Cadastros
-            const adminList = document.getElementById('adminBoloesList');
+            const adminList = document.getElementById("adminBoloesList");
             if (adminList) {
-                adminList.innerHTML = sortedBoloes.map(([id, info]) => {
+                adminList.innerHTML = sortedBoloes.map(function(entry) {
+                    const id = entry[0];
+                    const info = entry[1];
                     const isSelected = id === currentBolaoId;
-                    return `
-                        <div class="bolao-chip ${isSelected ? 'selected' : ''}">
-                            <span style="cursor:pointer;" onclick="selectBolao('${escapeFilterHtml(id)}')">
-                                ${isSelected ? '✅' : '📁'} ${escapeFilterHtml(info.name)}
-                            </span>
-                            ${!info.isLegacy ? `
-                                <button class="btn btn-secondary btn-small" style="margin:0; padding:3px 7px;" title="Renomear" onclick="renameBolao('${escapeFilterHtml(id)}')">✏️</button>
-                                <button class="btn btn-danger btn-small" style="margin:0; padding:3px 7px;" title="Excluir bolão" onclick="deleteBolao('${escapeFilterHtml(id)}')">🗑️</button>
-                            ` : ''}
-                        </div>
-                    `;
-                }).join('');
+                    const chipClass = isSelected ? "bolao-chip selected" : "bolao-chip";
+                    const icon = isSelected ? "✅" : "📁";
+                    let actions = "";
+                    if (!info.isLegacy) {
+                        actions =
+                            "<button class=\"btn btn-secondary btn-small\" style=\"margin:0; padding:3px 7px;\" title=\"Renomear\" onclick=\"renameBolao('" + id + "')\">✏️</button>" +
+                            "<button class=\"btn btn-danger btn-small\" style=\"margin:0; padding:3px 7px;\" title=\"Excluir bolão\" onclick=\"deleteBolao('" + id + "')\">🗑️</button>";
+                    }
+                    return (
+                        "<div class=\"" + chipClass + "\">" +
+                            "<span style=\"cursor:pointer;\" onclick=\"selectBolao('" + id + "')\">" + icon + " " + escapeFilterHtml(info.name) + "</span>" +
+                            actions +
+                        "</div>"
+                    );
+                }).join("");
             }
         }
 
         function updateBolaoBadges() {
-            const bolaoName = (boloesCatalog[currentBolaoId] && boloesCatalog[currentBolaoId].name) || 'Bolão 2026 (Histórico)';
-            const dashTitle = document.getElementById('dashboardTitle');
-            if (dashTitle) dashTitle.textContent = `🏆 ${bolaoName}`;
+            const bolaoName = (boloesCatalog[currentBolaoId] && boloesCatalog[currentBolaoId].name) || "Bolão 2026 (Histórico)";
+            const dashTitle = document.getElementById("dashboardTitle");
+            if (dashTitle) dashTitle.textContent = "🏆 " + bolaoName;
 
-            document.querySelectorAll('[data-bolao-badge]').forEach(el => {
+            document.querySelectorAll("[data-bolao-badge]").forEach(function(el) {
                 el.textContent = bolaoName;
             });
 
-            document.querySelectorAll('[data-bolao-inline]').forEach(el => {
-                el.textContent = `(${bolaoName})`;
+            document.querySelectorAll("[data-bolao-inline]").forEach(function(el) {
+                el.textContent = "(" + bolaoName + ")";
             });
         }
 
         function selectBolao(bolaoId) {
             if (!boloesCatalog[bolaoId]) return;
             currentBolaoId = bolaoId;
-            localStorage.setItem('selectedBolaoId', bolaoId);
+            localStorage.setItem("selectedBolaoId", bolaoId);
 
-            // Reseta estados de edição/formulários abertos do bolão anterior
             currentEditingWeek = null;
             currentPredictionWeek = null;
-            document.getElementById('editGameFields').innerHTML = '';
-            document.getElementById('saveEditBtn').style.display = 'none';
-            document.getElementById('predictionInputs').innerHTML = '';
-            document.getElementById('savePredictionsBtn').style.display = 'none';
-            document.getElementById('gameFields').innerHTML = '';
-            document.getElementById('gameCount').value = 1;
+            document.getElementById("editGameFields").innerHTML = "";
+            document.getElementById("saveEditBtn").style.display = "none";
+            document.getElementById("predictionInputs").innerHTML = "";
+            document.getElementById("savePredictionsBtn").style.display = "none";
+            document.getElementById("gameFields").innerHTML = "";
+            document.getElementById("gameCount").value = 1;
 
-            // Reseta filtros de tabela
             tableFiltersPlayers = null;
             tableFiltersWeeks = null;
             excludedFilterCompetitions.clear();
-            ['filterStartDate', 'filterEndDate', 'filterTeam'].forEach(id => {
+            ["filterStartDate", "filterEndDate", "filterTeam"].forEach(function(id) {
                 const el = document.getElementById(id);
-                if (el) el.value = '';
+                if (el) el.value = "";
             });
 
             renderBolaoSelectors();
@@ -947,111 +960,115 @@
 
         function createNewBolao() {
             if (!currentUser) {
-                alert('Faça login para criar um novo bolão.');
+                alert("Faça login para criar um novo bolão.");
                 return;
             }
-            const nameInput = document.getElementById('newBolaoName');
+            const nameInput = document.getElementById("newBolaoName");
             const name = nameInput.value.trim();
 
             if (!name) {
-                alert('Digite o nome do novo bolão (ex: Bolão 2027).');
+                alert("Digite o nome do novo bolão (ex: Bolão 2027).");
                 return;
             }
 
-            const newRef = db.ref('boloes_meta').push();
+            const newRef = db.ref("boloes_meta").push();
             const newId = newRef.key;
 
             newRef.set({
                 name: name,
                 createdAt: Date.now()
-            }).then(() => {
-                nameInput.value = '';
-                alert(`"${name}" criado com sucesso! Tudo zerado e pronto para começar.`);
+            }).then(function() {
+                nameInput.value = "";
+                alert("\"" + name + "\" criado com sucesso! Tudo zerado e pronto para começar.");
                 selectBolao(newId);
-            }).catch(error => {
-                alert(`Erro ao criar bolão: ${error.message}`);
+            }).catch(function(error) {
+                alert("Erro ao criar bolão: " + error.message);
             });
         }
 
         function renameBolao(bolaoId) {
             if (!currentUser || bolaoId === LEGACY_BOLAO_ID) return;
-            const currentName = boloesCatalog[bolaoId]?.name || '';
-            const newName = prompt('Novo nome para este bolão:', currentName);
+            const currentName = (boloesCatalog[bolaoId] && boloesCatalog[bolaoId].name) || "";
+            const newName = prompt("Novo nome para este bolão:", currentName);
             if (!newName || !newName.trim() || newName.trim() === currentName) return;
 
-            db.ref(`boloes_meta/${bolaoId}`).update({ name: newName.trim() })
-                .then(() => {
+            db.ref("boloes_meta/" + bolaoId).update({ name: newName.trim() })
+                .then(function() {
                     updateBolaoBadges();
                 })
-                .catch(error => alert(`Erro ao renomear: ${error.message}`));
+                .catch(function(error) {
+                    alert("Erro ao renomear: " + error.message);
+                });
         }
 
         function deleteBolao(bolaoId) {
             if (!currentUser || bolaoId === LEGACY_BOLAO_ID) return;
-            const bolaoName = boloesCatalog[bolaoId]?.name || 'este bolão';
-            if (!confirm(`ATENÇÃO: Deseja excluir permanentemente "${bolaoName}" e todos os seus jogadores, semanas e palpites?`)) {
+            const bolaoName = (boloesCatalog[bolaoId] && boloesCatalog[bolaoId].name) || "este bolão";
+            if (!confirm("ATENÇÃO: Deseja excluir permanentemente \"" + bolaoName + "\" e todos os seus jogadores, semanas e palpites?")) {
                 return;
             }
 
             Promise.all([
-                db.ref(`boloes_meta/${bolaoId}`).remove(),
-                db.ref(`boloes/${bolaoId}`).remove()
-            ]).then(() => {
+                db.ref("boloes_meta/" + bolaoId).remove(),
+                db.ref("boloes/" + bolaoId).remove()
+            ]).then(function() {
                 if (currentBolaoId === bolaoId) {
                     selectBolao(LEGACY_BOLAO_ID);
                 }
-                alert('Bolão excluído com sucesso.');
-            }).catch(error => alert(`Erro ao excluir: ${error.message}`));
+                alert("Bolão excluído com sucesso.");
+            }).catch(function(error) {
+                alert("Erro ao excluir: " + error.message);
+            });
         }
 
         // AUTH STATE
-        auth.onAuthStateChanged(user => {
+        auth.onAuthStateChanged(function(user) {
             currentUser = user;
             updateUserInfo();
             loadAllData();
         });
 
         function updateUserInfo() {
-            const userInfo = document.getElementById('userInfo');
-            const logoutBtn = document.getElementById('logoutBtn');
-            const loginForm = document.getElementById('loginForm');
-            const adminPanel = document.getElementById('adminPanel');
+            const userInfo = document.getElementById("userInfo");
+            const logoutBtn = document.getElementById("logoutBtn");
+            const loginForm = document.getElementById("loginForm");
+            const adminPanel = document.getElementById("adminPanel");
 
             if (currentUser) {
-                userInfo.textContent = `Olá, ${currentUser.email.split('@')[0]}`;
-                userInfo.classList.add('logged-in');
-                logoutBtn.style.display = 'block';
-                loginForm.style.display = 'none';
-                adminPanel.style.display = 'block';
+                userInfo.textContent = "Olá, " + currentUser.email.split("@")[0];
+                userInfo.classList.add("logged-in");
+                logoutBtn.style.display = "block";
+                loginForm.style.display = "none";
+                adminPanel.style.display = "block";
             } else {
-                userInfo.textContent = 'Não autenticado';
-                userInfo.classList.remove('logged-in');
-                logoutBtn.style.display = 'none';
-                loginForm.style.display = 'block';
-                adminPanel.style.display = 'none';
+                userInfo.textContent = "Não autenticado";
+                userInfo.classList.remove("logged-in");
+                logoutBtn.style.display = "none";
+                loginForm.style.display = "block";
+                adminPanel.style.display = "none";
             }
         }
 
         function login() {
-            const email = document.getElementById('loginEmail').value;
-            const password = document.getElementById('loginPassword').value;
-            const errorDiv = document.getElementById('loginError');
+            const email = document.getElementById("loginEmail").value;
+            const password = document.getElementById("loginPassword").value;
+            const errorDiv = document.getElementById("loginError");
 
             if (!email || !password) {
-                errorDiv.textContent = 'Preencha email e senha';
-                errorDiv.style.display = 'block';
+                errorDiv.textContent = "Preencha email e senha";
+                errorDiv.style.display = "block";
                 return;
             }
 
             auth.signInWithEmailAndPassword(email, password)
-                .then(() => {
-                    errorDiv.style.display = 'none';
-                    document.getElementById('loginEmail').value = '';
-                    document.getElementById('loginPassword').value = '';
+                .then(function() {
+                    errorDiv.style.display = "none";
+                    document.getElementById("loginEmail").value = "";
+                    document.getElementById("loginPassword").value = "";
                 })
-                .catch(error => {
-                    errorDiv.textContent = `Erro: ${error.message}`;
-                    errorDiv.style.display = 'block';
+                .catch(function(error) {
+                    errorDiv.textContent = "Erro: " + error.message;
+                    errorDiv.style.display = "block";
                 });
         }
 
@@ -1060,25 +1077,28 @@
         }
 
         function showPage(pageName, btnElement) {
-            document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
-            document.getElementById(pageName).classList.add('active');
-            document.querySelectorAll('.sidebar-btn').forEach(btn => btn.classList.remove('active'));
+            document.querySelectorAll(".page").forEach(function(page) {
+                page.classList.remove("active");
+            });
+            document.getElementById(pageName).classList.add("active");
+            document.querySelectorAll(".sidebar-btn").forEach(function(btn) {
+                btn.classList.remove("active");
+            });
 
             if (btnElement) {
-                btnElement.classList.add('active');
+                btnElement.classList.add("active");
             } else {
-                const targetBtn = document.querySelector(`.sidebar-btn[onclick*="'${pageName}'"]`);
-                if (targetBtn) targetBtn.classList.add('active');
+                const targetBtn = document.querySelector(".sidebar-btn[onclick*=\"" + pageName + "\"]");
+                if (targetBtn) targetBtn.classList.add("active");
             }
 
-            if (pageName === 'dashboard') loadDashboard();
-            if (pageName === 'players') loadPlayers();
-            if (pageName === 'predictions') loadPredictionsList();
-            if (pageName === 'statistics') loadStatistics();
-            if (pageName === 'tableFilters') loadTableFilters();
+            if (pageName === "dashboard") loadDashboard();
+            if (pageName === "players") loadPlayers();
+            if (pageName === "predictions") loadPredictionsList();
+            if (pageName === "statistics") loadStatistics();
+            if (pageName === "tableFilters") loadTableFilters();
         }
 
-        // LOAD ALL DATA DO BOLÃO SELECIONADO
         function loadAllData() {
             clearActiveBolaoListeners();
             loadDashboard();
@@ -1087,30 +1107,33 @@
             loadEditWeekSelect();
             loadPredictionWeekSelect();
 
-            // Se o usuário já estiver com outra aba aberta ao trocar o bolão, atualiza ela também
-            if (document.getElementById('predictions').classList.contains('active')) loadPredictionsList();
-            if (document.getElementById('statistics').classList.contains('active')) loadStatistics();
-            if (document.getElementById('tableFilters').classList.contains('active')) loadTableFilters();
+            if (document.getElementById("predictions").classList.contains("active")) loadPredictionsList();
+            if (document.getElementById("statistics").classList.contains("active")) loadStatistics();
+            if (document.getElementById("tableFilters").classList.contains("active")) loadTableFilters();
         }
 
         // DASHBOARD
         function loadDashboard() {
-            trackListener(getBolaoRef('players'), 'value', snapshot => {
+            trackListener(getBolaoRef("players"), "value", function(snapshot) {
                 const players = snapshot.val();
-                const playersList = Object.entries(players || {}).map(([key, data]) => ({ id: key, ...data }));
+                const playersList = Object.entries(players || {}).map(function(entry) {
+                    return Object.assign({ id: entry[0] }, entry[1]);
+                });
 
-                getBolaoRef('weeks').once('value').then(weeksSnapshot => {
+                getBolaoRef("weeks").once("value").then(function(weeksSnapshot) {
                     const weeks = weeksSnapshot.val();
                     const classificationData = calculateClassification(playersList, weeks);
                     displayClassification(classificationData);
                 });
             });
 
-            trackListener(getBolaoRef('weeks'), 'value', weeksSnapshot => {
+            trackListener(getBolaoRef("weeks"), "value", function(weeksSnapshot) {
                 const weeks = weeksSnapshot.val();
-                getBolaoRef('players').once('value').then(snapshot => {
+                getBolaoRef("players").once("value").then(function(snapshot) {
                     const players = snapshot.val();
-                    const playersList = Object.entries(players || {}).map(([key, data]) => ({ id: key, ...data }));
+                    const playersList = Object.entries(players || {}).map(function(entry) {
+                        return Object.assign({ id: entry[0] }, entry[1]);
+                    });
                     const classificationData = calculateClassification(playersList, weeks);
                     displayClassification(classificationData);
                 });
@@ -1120,13 +1143,13 @@
         function calculateClassification(playersList, weeks) {
             const weeksArray = Object.values(weeks || {});
 
-            const classification = playersList.map(player => {
+            const classification = playersList.map(function(player) {
                 let correctPredictions = 0;
                 let totalPredictions = 0;
                 let points = 0;
 
-                weeksArray.forEach(week => {
-                    (week.games || []).forEach(game => {
+                weeksArray.forEach(function(week) {
+                    (week.games || []).forEach(function(game) {
                         const weight = game.weight || 1;
 
                         if (game.result && game.predictions && game.predictions[player.id]) {
@@ -1140,188 +1163,173 @@
                     });
                 });
 
-                return {
-                    ...player,
+                return Object.assign({}, player, {
                     points: points,
-                    correctPredictions,
-                    totalPredictions
-                };
-            }).sort((a, b) => b.points - a.points);
+                    correctPredictions: correctPredictions,
+                    totalPredictions: totalPredictions
+                });
+            }).sort(function(a, b) {
+                return b.points - a.points;
+            });
 
             return classification;
         }
 
         function displayClassification(classificationData) {
-            const tbody = document.querySelector('#classificationTable tbody');
+            const tbody = document.querySelector("#classificationTable tbody");
             if (!classificationData.length) {
-                tbody.innerHTML = '<tr><td colspan="3" style="text-align: center; color: #718096;">Nenhum jogador cadastrado neste bolão.</td></tr>';
+                tbody.innerHTML = "<tr><td colspan=\"3\" style=\"text-align: center; color: #718096;\">Nenhum jogador cadastrado neste bolão.</td></tr>";
                 return;
             }
 
             let position = 1;
-            tbody.innerHTML = classificationData.map((player, idx) => {
+            tbody.innerHTML = classificationData.map(function(player, idx) {
                 if (idx > 0 && player.points !== classificationData[idx - 1].points) {
                     position = idx + 1;
                 }
-                return `
-                    <tr>
-                        <td><strong>${position}</strong></td>
-                        <td>${escapeFilterHtml(player.name)}</td>
-                        <td><strong>${player.points}</strong></td>
-                    </tr>
-                `;
-            }).join('');
+                return "<tr>" +
+                    "<td><strong>" + position + "</strong></td>" +
+                    "<td>" + escapeFilterHtml(player.name) + "</td>" +
+                    "<td><strong>" + player.points + "</strong></td>" +
+                "</tr>";
+            }).join("");
         }
 
         // PLAYERS
         function loadPlayers() {
-            trackListener(getBolaoRef('players'), 'value', snapshot => {
+            trackListener(getBolaoRef("players"), "value", function(snapshot) {
                 const players = snapshot.val();
-                const playersList = document.getElementById('playersList');
+                const playersList = document.getElementById("playersList");
 
                 if (!Object.keys(players || {}).length) {
-                    playersList.innerHTML = '<div class="empty-message">Nenhum jogador cadastrado neste bolão.</div>';
+                    playersList.innerHTML = "<div class=\"empty-message\">Nenhum jogador cadastrado neste bolão.</div>";
                     return;
                 }
 
-                playersList.innerHTML = Object.entries(players || {}).map(([, data]) => `
-                    <div class="list-item">
-                        <span>${escapeFilterHtml(data.name)}</span>
-                        <span class="badge">${escapeFilterHtml(data.name)}</span>
-                    </div>
-                `).join('');
+                playersList.innerHTML = Object.entries(players || {}).map(function(entry) {
+                    const data = entry[1];
+                    return "<div class=\"list-item\">" +
+                        "<span>" + escapeFilterHtml(data.name) + "</span>" +
+                        "<span class=\"badge\">" + escapeFilterHtml(data.name) + "</span>" +
+                    "</div>";
+                }).join("");
             });
         }
 
         function addPlayer() {
-            const playerName = document.getElementById('playerName').value.trim();
+            const playerName = document.getElementById("playerName").value.trim();
 
             if (!playerName) {
-                alert('Digite um nome de jogador');
+                alert("Digite um nome de jogador");
                 return;
             }
 
-            const newPlayerRef = getBolaoRef('players').push();
+            const newPlayerRef = getBolaoRef("players").push();
             newPlayerRef.set({
                 name: playerName
-            }).then(() => {
-                document.getElementById('playerName').value = '';
-            }).catch(error => {
-                alert(`Erro ao adicionar jogador: ${error.message}`);
+            }).then(function() {
+                document.getElementById("playerName").value = "";
+            }).catch(function(error) {
+                alert("Erro ao adicionar jogador: " + error.message);
             });
         }
 
         function loadAdminPlayersList() {
-            trackListener(getBolaoRef('players'), 'value', snapshot => {
+            trackListener(getBolaoRef("players"), "value", function(snapshot) {
                 const players = snapshot.val();
-                const adminPlayersList = document.getElementById('adminPlayersList');
+                const adminPlayersList = document.getElementById("adminPlayersList");
 
                 if (!Object.keys(players || {}).length) {
-                    adminPlayersList.innerHTML = '<div class="empty-message">Nenhum jogador cadastrado neste bolão.</div>';
+                    adminPlayersList.innerHTML = "<div class=\"empty-message\">Nenhum jogador cadastrado neste bolão.</div>";
                     return;
                 }
 
-                adminPlayersList.innerHTML = Object.entries(players || {}).map(([key, data]) => `
-                    <div class="list-item">
-                        <span>${escapeFilterHtml(data.name)}</span>
-                        <button class="btn btn-danger btn-small" onclick="deletePlayer('${key}')">Deletar</button>
-                    </div>
-                `).join('');
+                adminPlayersList.innerHTML = Object.entries(players || {}).map(function(entry) {
+                    const key = entry[0];
+                    const data = entry[1];
+                    return "<div class=\"list-item\">" +
+                        "<span>" + escapeFilterHtml(data.name) + "</span>" +
+                        "<button class=\"btn btn-danger btn-small\" onclick=\"deletePlayer('" + key + "')\">Deletar</button>" +
+                    "</div>";
+                }).join("");
             });
         }
 
         function deletePlayer(playerId) {
-            if (confirm('Tem certeza que deseja deletar este jogador deste bolão?')) {
-                getBolaoRef('players/' + playerId).remove()
-                    .catch(error => {
-                        alert(`Erro ao deletar jogador: ${error.message}`);
+            if (confirm("Tem certeza que deseja deletar este jogador deste bolão?")) {
+                getBolaoRef("players/" + playerId).remove()
+                    .catch(function(error) {
+                        alert("Erro ao deletar jogador: " + error.message);
                     });
             }
         }
 
         // GAMES/WEEKS
         function generateGameFields() {
-            const count = parseInt(document.getElementById('gameCount').value);
-            const gameFields = document.getElementById('gameFields');
-            let html = '';
+            const count = parseInt(document.getElementById("gameCount").value);
+            const gameFields = document.getElementById("gameFields");
+            let html = "";
 
             for (let i = 0; i < count; i++) {
-                html += `
-                    <div class="game-row" style="display:flex; flex-direction:column; gap:15px; padding:15px; background:#f8f9fa; border-radius:6px; margin-bottom:15px;">
-                        <div style="display:flex; gap:10px; align-items:center;">
-                            <span style="font-weight:600; color:#2d3748;">Jogo ${i + 1}</span>
-                        </div>
-                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-                            <div>
-                                <label>Time Mandante</label>
-                                <input type="text" class="homeTeam" placeholder="Ex: Flamengo">
-                            </div>
-                            <div>
-                                <label>Time Visitante</label>
-                                <input type="text" class="awayTeam" placeholder="Ex: São Paulo">
-                            </div>
-                        </div>
-                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-                            <div>
-                                <label>Data do Confronto</label>
-                                <input type="date" class="gameDate">
-                            </div>
-                            <div>
-                                <label>Competição</label>
-                                <select class="competition">
-                                    <option value="">Selecione...</option>
-                                    <option value="Série A">Série A</option>
-                                    <option value="Estadual">Estadual</option>
-                                    <option value="Copa do Brasil">Copa do Brasil</option>
-                                    <option value="Libertadores">Libertadores</option>
-                                    <option value="Sul Americana">Sul Americana</option>
-                                    <option value="Amistoso">Amistoso</option>
-                                    <option value="Outro">Outro</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
-                            <div>
-                                <label>Peso do Jogo</label>
-                                <select class="gameWeight">
-                                    <option value="1" selected>Peso 1 (normal)</option>
-                                    <option value="2">Peso 2 (vale 2 pontos)</option>
-                                </select>
-                            </div>
-                        </div>
-                    </div>
-                `;
+                html += "<div class=\"game-row\" style=\"display:flex; flex-direction:column; gap:15px; padding:15px; background:#f8f9fa; border-radius:6px; margin-bottom:15px;\">" +
+                    "<div style=\"display:flex; gap:10px; align-items:center;\">" +
+                        "<span style=\"font-weight:600; color:#2d3748;\">Jogo " + (i + 1) + "</span>" +
+                    "</div>" +
+                    "<div style=\"display:grid; grid-template-columns: 1fr 1fr; gap:10px;\">" +
+                        "<div><label>Time Mandante</label><input type=\"text\" class=\"homeTeam\" placeholder=\"Ex: Flamengo\"></div>" +
+                        "<div><label>Time Visitante</label><input type=\"text\" class=\"awayTeam\" placeholder=\"Ex: São Paulo\"></div>" +
+                    "</div>" +
+                    "<div style=\"display:grid; grid-template-columns: 1fr 1fr; gap:10px;\">" +
+                        "<div><label>Data do Confronto</label><input type=\"date\" class=\"gameDate\"></div>" +
+                        "<div><label>Competição</label><select class=\"competition\">" +
+                            "<option value=\"\">Selecione...</option>" +
+                            "<option value=\"Série A\">Série A</option>" +
+                            "<option value=\"Estadual\">Estadual</option>" +
+                            "<option value=\"Copa do Brasil\">Copa do Brasil</option>" +
+                            "<option value=\"Libertadores\">Libertadores</option>" +
+                            "<option value=\"Sul Americana\">Sul Americana</option>" +
+                            "<option value=\"Amistoso\">Amistoso</option>" +
+                            "<option value=\"Outro\">Outro</option>" +
+                        "</select></div>" +
+                    "</div>" +
+                    "<div style=\"display:grid; grid-template-columns: 1fr 1fr; gap:10px;\">" +
+                        "<div><label>Peso do Jogo</label><select class=\"gameWeight\">" +
+                            "<option value=\"1\" selected>Peso 1 (normal)</option>" +
+                            "<option value=\"2\">Peso 2 (vale 2 pontos)</option>" +
+                        "</select></div>" +
+                    "</div>" +
+                "</div>";
             }
 
             gameFields.innerHTML = html;
         }
 
         function saveWeek() {
-            const startDate = document.getElementById('weekStartDate').value;
-            const endDate = document.getElementById('weekEndDate').value;
+            const startDate = document.getElementById("weekStartDate").value;
+            const endDate = document.getElementById("weekEndDate").value;
 
             if (!startDate || !endDate) {
-                alert('Selecione as datas da semana');
+                alert("Selecione as datas da semana");
                 return;
             }
 
-            const gameInputs = document.querySelectorAll('.homeTeam');
+            const gameInputs = document.querySelectorAll(".homeTeam");
             const games = [];
 
-            gameInputs.forEach((input, idx) => {
+            gameInputs.forEach(function(input, idx) {
                 const homeTeam = input.value.trim();
-                const awayTeam = document.querySelectorAll('.awayTeam')[idx].value.trim();
-                const gameDate = document.querySelectorAll('.gameDate')[idx].value;
-                const competition = document.querySelectorAll('.competition')[idx].value;
-                const weight = parseInt(document.querySelectorAll('.gameWeight')[idx].value) || 1;
+                const awayTeam = document.querySelectorAll(".awayTeam")[idx].value.trim();
+                const gameDate = document.querySelectorAll(".gameDate")[idx].value;
+                const competition = document.querySelectorAll(".competition")[idx].value;
+                const weight = parseInt(document.querySelectorAll(".gameWeight")[idx].value) || 1;
 
                 if (homeTeam && awayTeam && gameDate && competition) {
                     games.push({
-                        homeTeam,
-                        awayTeam,
-                        gameDate,
-                        competition,
-                        weight,
+                        homeTeam: homeTeam,
+                        awayTeam: awayTeam,
+                        gameDate: gameDate,
+                        competition: competition,
+                        weight: weight,
                         predictions: {},
                         result: null
                     });
@@ -1329,133 +1337,121 @@
             });
 
             if (games.length === 0) {
-                alert('Adicione pelo menos um jogo com todas as informações');
+                alert("Adicione pelo menos um jogo com todas as informações");
                 return;
             }
 
-            getBolaoRef('weeks').once('value').then(snapshot => {
+            getBolaoRef("weeks").once("value").then(function(snapshot) {
                 const weeks = snapshot.val();
                 const weekNumber = Object.keys(weeks || {}).length + 1;
 
-                getBolaoRef('weeks').push({
-                    weekNumber,
-                    startDate,
-                    endDate,
-                    games
-                }).then(() => {
-                    alert(`Semana ${weekNumber} salva com sucesso!`);
-                    document.getElementById('weekStartDate').value = '';
-                    document.getElementById('weekEndDate').value = '';
-                    document.getElementById('gameCount').value = 1;
-                    document.getElementById('gameFields').innerHTML = '';
-                }).catch(error => {
-                    alert(`Erro ao salvar semana: ${error.message}`);
+                getBolaoRef("weeks").push({
+                    weekNumber: weekNumber,
+                    startDate: startDate,
+                    endDate: endDate,
+                    games: games
+                }).then(function() {
+                    alert("Semana " + weekNumber + " salva com sucesso!");
+                    document.getElementById("weekStartDate").value = "";
+                    document.getElementById("weekEndDate").value = "";
+                    document.getElementById("gameCount").value = 1;
+                    document.getElementById("gameFields").innerHTML = "";
+                }).catch(function(error) {
+                    alert("Erro ao salvar semana: " + error.message);
                 });
             });
         }
 
         function loadEditWeekSelect() {
-            trackListener(getBolaoRef('weeks'), 'value', snapshot => {
+            trackListener(getBolaoRef("weeks"), "value", function(snapshot) {
                 const weeks = snapshot.val();
-                const select = document.getElementById('editWeekSelect');
-                select.innerHTML = '<option value="">Selecione uma semana...</option>';
+                const select = document.getElementById("editWeekSelect");
+                select.innerHTML = "<option value=\"\">Selecione uma semana...</option>";
 
-                const weeksArray = Object.entries(weeks || {}).sort((a, b) => a[1].weekNumber - b[1].weekNumber);
+                const weeksArray = Object.entries(weeks || {}).sort(function(a, b) {
+                    return a[1].weekNumber - b[1].weekNumber;
+                });
 
-                weeksArray.forEach(([key, week]) => {
-                    const option = document.createElement('option');
+                weeksArray.forEach(function(entry) {
+                    const key = entry[0];
+                    const week = entry[1];
+                    const option = document.createElement("option");
                     option.value = key;
-                    option.textContent = `Semana ${week.weekNumber} - ${week.startDate} a ${week.endDate}`;
+                    option.textContent = "Semana " + week.weekNumber + " - " + week.startDate + " a " + week.endDate;
                     select.appendChild(option);
                 });
             });
         }
 
         function loadWeekForEditing() {
-            const weekId = document.getElementById('editWeekSelect').value;
+            const weekId = document.getElementById("editWeekSelect").value;
 
             if (!weekId) {
-                alert('Selecione uma semana');
+                alert("Selecione uma semana");
                 return;
             }
 
             currentEditingWeek = weekId;
 
-            getBolaoRef('weeks/' + weekId).once('value').then(snapshot => {
+            getBolaoRef("weeks/" + weekId).once("value").then(function(snapshot) {
                 const week = snapshot.val();
                 if (!week) return;
-                let html = '';
+                let html = "";
 
-                (week.games || []).forEach((game) => {
+                (week.games || []).forEach(function(game) {
                     const weight = game.weight || 1;
+                    const homeRes = game.result ? game.result.homeGoals : "";
+                    const awayRes = game.result ? game.result.awayGoals : "";
 
-                    html += `
-                        <div class="game-row" style="display:flex; flex-direction:column; gap:12px; padding:15px; background:#f8f9fa; border-radius:6px; margin-bottom:15px; border-left: 4px solid #667eea;">
-                            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:10px; align-items:end;">
-                                <div>
-                                    <label>Time Mandante</label>
-                                    <input type="text" class="editHomeTeam" value="${escapeFilterHtml(game.homeTeam)}">
-                                </div>
-                                <div>
-                                    <label>Time Visitante</label>
-                                    <input type="text" class="editAwayTeam" value="${escapeFilterHtml(game.awayTeam)}">
-                                </div>
-                                <div>
-                                    <label>Data</label>
-                                    <input type="date" class="editGameDate" value="${escapeFilterHtml(game.gameDate)}">
-                                </div>
-                                <div>
-                                    <label>Competição</label>
-                                    <select class="editCompetition">
-                                        <option value="Série A" ${game.competition === 'Série A' ? 'selected' : ''}>Série A</option>
-                                        <option value="Estadual" ${game.competition === 'Estadual' ? 'selected' : ''}>Estadual</option>
-                                        <option value="Copa do Brasil" ${game.competition === 'Copa do Brasil' ? 'selected' : ''}>Copa do Brasil</option>
-                                        <option value="Libertadores" ${game.competition === 'Libertadores' ? 'selected' : ''}>Libertadores</option>
-                                        <option value="Sul Americana" ${game.competition === 'Sul Americana' ? 'selected' : ''}>Sul Americana</option>
-                                        <option value="Amistoso" ${game.competition === 'Amistoso' ? 'selected' : ''}>Amistoso</option>
-                                        <option value="Outro" ${game.competition === 'Outro' ? 'selected' : ''}>Outro</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:15px; align-items:center;">
-                                <div>
-                                    <label>Peso do Jogo</label>
-                                    <select class="editGameWeight">
-                                        <option value="1" ${weight === 1 ? 'selected' : ''}>Peso 1 (normal)</option>
-                                        <option value="2" ${weight === 2 ? 'selected' : ''}>Peso 2 (vale 2 pontos)</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label>Resultado Final (Placar)</label>
-                                    <div style="display:flex; gap:8px; align-items:center;">
-                                        <input type="number" class="editResultHome" value="${game.result ? game.result.homeGoals : ''}" placeholder="0">
-                                        <span style="padding:0 4px; font-weight: bold; color:#2d3748; font-size: 16px;">x</span>
-                                        <input type="number" class="editResultAway" value="${game.result ? game.result.awayGoals : ''}" placeholder="0">
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    `;
+                    html += "<div class=\"game-row\" style=\"display:flex; flex-direction:column; gap:12px; padding:15px; background:#f8f9fa; border-radius:6px; margin-bottom:15px; border-left: 4px solid #667eea;\">" +
+                        "<div style=\"display:grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap:10px; align-items:end;\">" +
+                            "<div><label>Time Mandante</label><input type=\"text\" class=\"editHomeTeam\" value=\"" + escapeFilterHtml(game.homeTeam) + "\"></div>" +
+                            "<div><label>Time Visitante</label><input type=\"text\" class=\"editAwayTeam\" value=\"" + escapeFilterHtml(game.awayTeam) + "\"></div>" +
+                            "<div><label>Data</label><input type=\"date\" class=\"editGameDate\" value=\"" + escapeFilterHtml(game.gameDate) + "\"></div>" +
+                            "<div><label>Competição</label><select class=\"editCompetition\">" +
+                                "<option value=\"Série A\" " + (game.competition === "Série A" ? "selected" : "") + ">Série A</option>" +
+                                "<option value=\"Estadual\" " + (game.competition === "Estadual" ? "selected" : "") + ">Estadual</option>" +
+                                "<option value=\"Copa do Brasil\" " + (game.competition === "Copa do Brasil" ? "selected" : "") + ">Copa do Brasil</option>" +
+                                "<option value=\"Libertadores\" " + (game.competition === "Libertadores" ? "selected" : "") + ">Libertadores</option>" +
+                                "<option value=\"Sul Americana\" " + (game.competition === "Sul Americana" ? "selected" : "") + ">Sul Americana</option>" +
+                                "<option value=\"Amistoso\" " + (game.competition === "Amistoso" ? "selected" : "") + ">Amistoso</option>" +
+                                "<option value=\"Outro\" " + (game.competition === "Outro" ? "selected" : "") + ">Outro</option>" +
+                            "</select></div>" +
+                        "</div>" +
+                        "<div style=\"display:grid; grid-template-columns: 1fr 1fr; gap:15px; align-items:center;\">" +
+                            "<div><label>Peso do Jogo</label><select class=\"editGameWeight\">" +
+                                "<option value=\"1\" " + (weight === 1 ? "selected" : "") + ">Peso 1 (normal)</option>" +
+                                "<option value=\"2\" " + (weight === 2 ? "selected" : "") + ">Peso 2 (vale 2 pontos)</option>" +
+                            "</select></div>" +
+                            "<div><label>Resultado Final (Placar)</label>" +
+                                "<div style=\"display:flex; gap:8px; align-items:center;\">" +
+                                    "<input type=\"number\" class=\"editResultHome\" value=\"" + homeRes + "\" placeholder=\"0\">" +
+                                    "<span style=\"padding:0 4px; font-weight: bold; color:#2d3748; font-size: 16px;\">x</span>" +
+                                    "<input type=\"number\" class=\"editResultAway\" value=\"" + awayRes + "\" placeholder=\"0\">" +
+                                "</div>" +
+                            "</div>" +
+                        "</div>" +
+                    "</div>";
                 });
 
-                document.getElementById('editGameFields').innerHTML = html;
-                document.getElementById('saveEditBtn').style.display = 'inline-block';
+                document.getElementById("editGameFields").innerHTML = html;
+                document.getElementById("saveEditBtn").style.display = "inline-block";
             });
         }
 
         function saveWeekEdit() {
-            const homeTeams = Array.from(document.querySelectorAll('.editHomeTeam')).map(el => el.value);
-            const awayTeams = Array.from(document.querySelectorAll('.editAwayTeam')).map(el => el.value);
-            const gameDates = Array.from(document.querySelectorAll('.editGameDate')).map(el => el.value);
-            const competitions = Array.from(document.querySelectorAll('.editCompetition')).map(el => el.value);
-            const weights = Array.from(document.querySelectorAll('.editGameWeight')).map(el => parseInt(el.value) || 1);
-            const resultHomes = Array.from(document.querySelectorAll('.editResultHome')).map(el => el.value);
-            const resultAways = Array.from(document.querySelectorAll('.editResultAway')).map(el => el.value);
+            const homeTeams = Array.from(document.querySelectorAll(".editHomeTeam")).map(function(el) { return el.value; });
+            const awayTeams = Array.from(document.querySelectorAll(".editAwayTeam")).map(function(el) { return el.value; });
+            const gameDates = Array.from(document.querySelectorAll(".editGameDate")).map(function(el) { return el.value; });
+            const competitions = Array.from(document.querySelectorAll(".editCompetition")).map(function(el) { return el.value; });
+            const weights = Array.from(document.querySelectorAll(".editGameWeight")).map(function(el) { return parseInt(el.value) || 1; });
+            const resultHomes = Array.from(document.querySelectorAll(".editResultHome")).map(function(el) { return el.value; });
+            const resultAways = Array.from(document.querySelectorAll(".editResultAway")).map(function(el) { return el.value; });
 
-            getBolaoRef('weeks/' + currentEditingWeek).once('value').then(snapshot => {
+            getBolaoRef("weeks/" + currentEditingWeek).once("value").then(function(snapshot) {
                 const week = snapshot.val();
 
-                const updatedGames = week.games.map((game, idx) => {
+                const updatedGames = week.games.map(function(game, idx) {
                     return {
                         homeTeam: homeTeams[idx],
                         awayTeam: awayTeams[idx],
@@ -1463,7 +1459,7 @@
                         competition: competitions[idx],
                         weight: weights[idx] || game.weight || 1,
                         predictions: game.predictions || {},
-                        result: (resultHomes[idx] !== '' && resultAways[idx] !== '')
+                        result: (resultHomes[idx] !== "" && resultAways[idx] !== "")
                             ? {
                                 homeGoals: parseInt(resultHomes[idx]),
                                 awayGoals: parseInt(resultAways[idx])
@@ -1472,216 +1468,229 @@
                     };
                 });
 
-                getBolaoRef('weeks/' + currentEditingWeek).update({ games: updatedGames })
-                    .then(() => {
-                        alert('Semana atualizada com sucesso!');
-                        document.getElementById('editGameFields').innerHTML = '';
-                        document.getElementById('saveEditBtn').style.display = 'none';
+                getBolaoRef("weeks/" + currentEditingWeek).update({ games: updatedGames })
+                    .then(function() {
+                        alert("Semana atualizada com sucesso!");
+                        document.getElementById("editGameFields").innerHTML = "";
+                        document.getElementById("saveEditBtn").style.display = "none";
                         loadPredictionsList();
                     })
-                    .catch(error => {
-                        alert(`Erro ao atualizar: ${error.message}`);
+                    .catch(function(error) {
+                        alert("Erro ao atualizar: " + error.message);
                     });
             });
         }
 
         // PREDICTIONS
         function loadPredictionWeekSelect() {
-            trackListener(getBolaoRef('weeks'), 'value', snapshot => {
+            trackListener(getBolaoRef("weeks"), "value", function(snapshot) {
                 const weeks = snapshot.val();
-                const select = document.getElementById('predictionWeekSelect');
-                select.innerHTML = '<option value="">-- Escolha uma semana --</option>';
+                const select = document.getElementById("predictionWeekSelect");
+                select.innerHTML = "<option value=\"\">-- Escolha uma semana --</option>";
 
-                const weeksArray = Object.entries(weeks || {}).sort((a, b) => a[1].weekNumber - b[1].weekNumber);
+                const weeksArray = Object.entries(weeks || {}).sort(function(a, b) {
+                    return a[1].weekNumber - b[1].weekNumber;
+                });
 
-                weeksArray.forEach(([key, week]) => {
-                    const option = document.createElement('option');
+                weeksArray.forEach(function(entry) {
+                    const key = entry[0];
+                    const week = entry[1];
+                    const option = document.createElement("option");
                     option.value = key;
-                    option.textContent = `Semana ${week.weekNumber} - ${week.startDate} a ${week.endDate}`;
+                    option.textContent = "Semana " + week.weekNumber + " - " + week.startDate + " a " + week.endDate;
                     select.appendChild(option);
                 });
             });
         }
 
         function loadPredictionWeek() {
-            const weekId = document.getElementById('predictionWeekSelect').value;
+            const weekId = document.getElementById("predictionWeekSelect").value;
 
             if (!weekId) {
-                document.getElementById('predictionInputs').innerHTML = '';
-                document.getElementById('savePredictionsBtn').style.display = 'none';
+                document.getElementById("predictionInputs").innerHTML = "";
+                document.getElementById("savePredictionsBtn").style.display = "none";
                 return;
             }
 
             currentPredictionWeek = weekId;
 
-            getBolaoRef('weeks/' + weekId).once('value').then(snapshot => {
+            getBolaoRef("weeks/" + weekId).once("value").then(function(snapshot) {
                 const week = snapshot.val();
                 if (!week) return;
 
-                getBolaoRef('players').once('value').then(playersSnapshot => {
+                getBolaoRef("players").once("value").then(function(playersSnapshot) {
                     const players = playersSnapshot.val();
                     const playersList = Object.entries(players || {});
                     const games = week.games || [];
 
                     if (!playersList.length || !games.length) {
-                        document.getElementById('predictionInputs').innerHTML = '<div class="empty-message">Cadastre jogadores e jogos neste bolão primeiro.</div>';
-                        document.getElementById('savePredictionsBtn').style.display = 'none';
+                        document.getElementById("predictionInputs").innerHTML = "<div class=\"empty-message\">Cadastre jogadores e jogos neste bolão primeiro.</div>";
+                        document.getElementById("savePredictionsBtn").style.display = "none";
                         return;
                     }
 
-                    let html = '<div class="table-responsive"><table><thead><tr>';
-                    html += '<th style="position: sticky; left: 0; z-index: 2; min-width: 140px;">Jogador</th>';
+                    let html = "<div class=\"table-responsive\"><table><thead><tr>";
+                    html += "<th style=\"position: sticky; left: 0; z-index: 2; min-width: 140px;\">Jogador</th>";
 
-                    games.forEach((game, idx) => {
-                        html += `
-                            <th style="text-align: center; min-width: 150px; font-size: 13px;">
-                                <div style="font-size: 11px; opacity: 0.85;">Jogo ${idx + 1}</div>
-                                <div style="font-weight: 700;">${escapeFilterHtml(game.homeTeam)} x ${escapeFilterHtml(game.awayTeam)}</div>
-                                ${game.weight > 1 ? '<span style="background:#ffd700; color:#000; font-size:10px; padding:2px 6px; border-radius:10px; font-weight:bold;">Peso 2</span>' : ''}
-                            </th>
-                        `;
+                    games.forEach(function(game, idx) {
+                        const weightBadge = game.weight > 1 ? "<span style=\"background:#ffd700; color:#000; font-size:10px; padding:2px 6px; border-radius:10px; font-weight:bold;\">Peso 2</span>" : "";
+                        html += "<th style=\"text-align: center; min-width: 150px; font-size: 13px;\">" +
+                            "<div style=\"font-size: 11px; opacity: 0.85;\">Jogo " + (idx + 1) + "</div>" +
+                            "<div style=\"font-weight: 700;\">" + escapeFilterHtml(game.homeTeam) + " x " + escapeFilterHtml(game.awayTeam) + "</div>" +
+                            weightBadge +
+                        "</th>";
                     });
-                    html += '</tr></thead><tbody>';
+                    html += "</tr></thead><tbody>";
 
-                    playersList.forEach(([playerId, player]) => {
-                        html += `<tr>`;
-                        html += `<td style="position: sticky; left: 0; background: #fff; font-weight: 600; border-right: 2px solid #edf2f7; z-index: 1;">${escapeFilterHtml(player.name)}</td>`;
+                    playersList.forEach(function(entry) {
+                        const playerId = entry[0];
+                        const player = entry[1];
+                        html += "<tr>";
+                        html += "<td style=\"position: sticky; left: 0; background: #fff; font-weight: 600; border-right: 2px solid #edf2f7; z-index: 1;\">" + escapeFilterHtml(player.name) + "</td>";
 
-                        games.forEach((game, gameIdx) => {
+                        games.forEach(function(game, gameIdx) {
                             const pred = game.predictions && game.predictions[playerId];
-                            const homeGoals = (pred && pred.homeGoals !== undefined && pred.homeGoals !== null) ? pred.homeGoals : '';
-                            const awayGoals = (pred && pred.awayGoals !== undefined && pred.awayGoals !== null) ? pred.awayGoals : '';
+                            const homeGoals = (pred && pred.homeGoals !== undefined && pred.homeGoals !== null) ? pred.homeGoals : "";
+                            const awayGoals = (pred && pred.awayGoals !== undefined && pred.awayGoals !== null) ? pred.awayGoals : "";
 
-                            html += `
-                                <td style="text-align: center; vertical-align: middle;">
-                                    <div style="display: flex; gap: 4px; justify-content: center; align-items: center;">
-                                        <div style="display:flex; flex-direction:column; align-items:center;">
-                                            <span style="font-size: 10px; color: #718096; max-width: 50px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeFilterHtml(game.homeTeam)}</span>
-                                            <input type="number" class="predInput" data-game="${gameIdx}" data-player="${playerId}" data-type="home" value="${homeGoals}" placeholder="0" style="width: 48px; text-align: center; font-size: 14px; font-weight: bold; padding: 6px;">
-                                        </div>
-                                        <span style="font-weight: bold; margin-top: 10px; color: #a0aec0;">x</span>
-                                        <div style="display:flex; flex-direction:column; align-items:center;">
-                                            <span style="font-size: 10px; color: #718096; max-width: 50px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeFilterHtml(game.awayTeam)}</span>
-                                            <input type="number" class="predInput" data-game="${gameIdx}" data-player="${playerId}" data-type="away" value="${awayGoals}" placeholder="0" style="width: 48px; text-align: center; font-size: 14px; font-weight: bold; padding: 6px;">
-                                        </div>
-                                    </div>
-                                </td>
-                            `;
+                            html += "<td style=\"text-align: center; vertical-align: middle;\">" +
+                                "<div style=\"display: flex; gap: 4px; justify-content: center; align-items: center;\">" +
+                                    "<div style=\"display:flex; flex-direction:column; align-items:center;\">" +
+                                        "<span style=\"font-size: 10px; color: #718096; max-width: 50px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\">" + escapeFilterHtml(game.homeTeam) + "</span>" +
+                                        "<input type=\"number\" class=\"predInput\" data-game=\"" + gameIdx + "\" data-player=\"" + playerId + "\" data-type=\"home\" value=\"" + homeGoals + "\" placeholder=\"0\" style=\"width: 48px; text-align: center; font-size: 14px; font-weight: bold; padding: 6px;\">" +
+                                    "</div>" +
+                                    "<span style=\"font-weight: bold; margin-top: 10px; color: #a0aec0;\">x</span>" +
+                                    "<div style=\"display:flex; flex-direction:column; align-items:center;\">" +
+                                        "<span style=\"font-size: 10px; color: #718096; max-width: 50px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\">" + escapeFilterHtml(game.awayTeam) + "</span>" +
+                                        "<input type=\"number\" class=\"predInput\" data-game=\"" + gameIdx + "\" data-player=\"" + playerId + "\" data-type=\"away\" value=\"" + awayGoals + "\" placeholder=\"0\" style=\"width: 48px; text-align: center; font-size: 14px; font-weight: bold; padding: 6px;\">" +
+                                    "</div>" +
+                                "</div>" +
+                            "</td>";
                         });
 
-                        html += `</tr>`;
+                        html += "</tr>";
                     });
 
-                    html += '</tbody></table></div>';
+                    html += "</tbody></table></div>";
 
-                    document.getElementById('predictionInputs').innerHTML = html;
-                    document.getElementById('savePredictionsBtn').style.display = 'inline-block';
+                    document.getElementById("predictionInputs").innerHTML = html;
+                    document.getElementById("savePredictionsBtn").style.display = "inline-block";
                 });
             });
         }
 
         function savePredictions() {
             if (!currentPredictionWeek) {
-                alert('Selecione uma semana');
+                alert("Selecione uma semana");
                 return;
             }
 
-            getBolaoRef('weeks/' + currentPredictionWeek).once('value').then(snapshot => {
+            getBolaoRef("weeks/" + currentPredictionWeek).once("value").then(function(snapshot) {
                 const week = snapshot.val();
-                const inputs = document.querySelectorAll('.predInput');
+                const inputs = document.querySelectorAll(".predInput");
                 const predictionsMap = {};
 
-                inputs.forEach(input => {
+                inputs.forEach(function(input) {
                     const gameIdx = parseInt(input.dataset.game);
                     const playerId = input.dataset.player;
                     const type = input.dataset.type;
-                    const value = input.value !== '' ? parseInt(input.value) : null;
+                    const value = input.value !== "" ? parseInt(input.value) : null;
 
                     if (!predictionsMap[gameIdx]) predictionsMap[gameIdx] = {};
                     if (!predictionsMap[gameIdx][playerId]) predictionsMap[gameIdx][playerId] = {};
 
-                    if (type === 'home') {
+                    if (type === "home") {
                         predictionsMap[gameIdx][playerId].homeGoals = value;
                     } else {
                         predictionsMap[gameIdx][playerId].awayGoals = value;
                     }
                 });
 
-                const updatedGames = week.games.map((game, idx) => ({
-                    ...game,
-                    predictions: predictionsMap[idx] || game.predictions || {}
-                }));
+                const updatedGames = week.games.map(function(game, idx) {
+                    return Object.assign({}, game, {
+                        predictions: predictionsMap[idx] || game.predictions || {}
+                    });
+                });
 
-                getBolaoRef('weeks/' + currentPredictionWeek).update({ games: updatedGames })
-                    .then(() => {
-                        alert('Palpites salvos com sucesso!');
+                getBolaoRef("weeks/" + currentPredictionWeek).update({ games: updatedGames })
+                    .then(function() {
+                        alert("Palpites salvos com sucesso!");
                         loadPredictionsList();
                     })
-                    .catch(error => {
-                        alert(`Erro ao salvar palpites: ${error.message}`);
+                    .catch(function(error) {
+                        alert("Erro ao salvar palpites: " + error.message);
                     });
             });
         }
 
         function loadPredictionsList() {
-            const predictionsList = document.getElementById('predictionsList');
+            const predictionsList = document.getElementById("predictionsList");
 
-            getBolaoRef('weeks').once('value').then(weeksSnapshot => {
-                getBolaoRef('players').once('value').then(playersSnapshot => {
+            getBolaoRef("weeks").once("value").then(function(weeksSnapshot) {
+                getBolaoRef("players").once("value").then(function(playersSnapshot) {
                     const weeks = weeksSnapshot.val();
                     const players = playersSnapshot.val();
-                    let html = '';
+                    let html = "";
 
-                    const weeksArray = Object.values(weeks || {}).sort((a, b) => b.weekNumber - a.weekNumber);
+                    const weeksArray = Object.values(weeks || {}).sort(function(a, b) {
+                        return b.weekNumber - a.weekNumber;
+                    });
 
-                    weeksArray.forEach(week => {
-                        html += `<h3>Semana ${week.weekNumber} - ${week.startDate} a ${week.endDate}</h3>`;
-                        html += `<div class="table-responsive"><table class="predictions-table">`;
-                        html += `<thead><tr><th>Jogo</th><th>Resultado</th>${Object.entries(players || {}).map(([, p]) => `<th>${escapeFilterHtml(p.name)}</th>`).join('')}</tr></thead>`;
-                        html += `<tbody>`;
+                    weeksArray.forEach(function(week) {
+                        html += "<h3>Semana " + week.weekNumber + " - " + week.startDate + " a " + week.endDate + "</h3>";
+                        html += "<div class=\"table-responsive\"><table class=\"predictions-table\">";
+                        html += "<thead><tr><th>Jogo</th><th>Resultado</th>" + Object.entries(players || {}).map(function(entry) {
+                            return "<th>" + escapeFilterHtml(entry[1].name) + "</th>";
+                        }).join("") + "</tr></thead>";
+                        html += "<tbody>";
 
-                        (week.games || []).forEach(game => {
-                            html += `<tr>`;
-                            html += `<td><strong>${escapeFilterHtml(game.homeTeam)} x ${escapeFilterHtml(game.awayTeam)}</strong><br><small style="color:#718096;">${escapeFilterHtml(game.gameDate)} ${game.weight > 1 ? '(Peso 2)' : ''}</small></td>`;
-                            html += `<td>${game.result ? `<strong>${game.result.homeGoals} x ${game.result.awayGoals}</strong>` : '<span style="color:#a0aec0;">Pendente</span>'}</td>`;
+                        (week.games || []).forEach(function(game) {
+                            html += "<tr>";
+                            html += "<td><strong>" + escapeFilterHtml(game.homeTeam) + " x " + escapeFilterHtml(game.awayTeam) + "</strong><br><small style=\"color:#718096;\">" + escapeFilterHtml(game.gameDate) + " " + (game.weight > 1 ? "(Peso 2)" : "") + "</small></td>";
+                            html += "<td>" + (game.result ? "<strong>" + game.result.homeGoals + " x " + game.result.awayGoals + "</strong>" : "<span style=\"color:#a0aec0;\">Pendente</span>") + "</td>";
 
-                            Object.entries(players || {}).forEach(([playerId]) => {
+                            Object.entries(players || {}).forEach(function(entry) {
+                                const playerId = entry[0];
                                 const pred = game.predictions && game.predictions[playerId];
                                 const hasPred = pred && pred.homeGoals !== null && pred.homeGoals !== undefined && pred.awayGoals !== null && pred.awayGoals !== undefined;
                                 const isCorrect = game.result && hasPred &&
                                     pred.homeGoals === game.result.homeGoals &&
                                     pred.awayGoals === game.result.awayGoals;
 
-                                html += `<td class="${isCorrect ? 'correct' : ''}">${hasPred ? `${pred.homeGoals}x${pred.awayGoals}` : '-'}</td>`;
+                                html += "<td class=\"" + (isCorrect ? "correct" : "") + "\">" + (hasPred ? pred.homeGoals + "x" + pred.awayGoals : "-") + "</td>";
                             });
 
-                            html += `</tr>`;
+                            html += "</tr>";
                         });
 
-                        html += `</tbody></table></div>`;
+                        html += "</tbody></table></div>";
                     });
 
-                    predictionsList.innerHTML = html || '<div class="empty-message">Nenhuma semana cadastrada neste bolão.</div>';
+                    predictionsList.innerHTML = html || "<div class=\"empty-message\">Nenhuma semana cadastrada neste bolão.</div>";
                 });
             });
         }
 
         // STATISTICS
         function loadStatistics() {
-            getBolaoRef('weeks').once('value').then(weeksSnapshot => {
-                getBolaoRef('players').once('value').then(playersSnapshot => {
+            getBolaoRef("weeks").once("value").then(function(weeksSnapshot) {
+                getBolaoRef("players").once("value").then(function(playersSnapshot) {
                     const weeks = weeksSnapshot.val();
                     const players = playersSnapshot.val();
 
                     if (!players || !Object.keys(players).length) {
-                        document.getElementById('statisticsContent').innerHTML = '<div class="empty-message">Nenhum dado cadastrado neste bolão para gerar estatísticas.</div>';
+                        document.getElementById("statisticsContent").innerHTML = "<div class=\"empty-message\">Nenhum dado cadastrado neste bolão para gerar estatísticas.</div>";
                         return;
                     }
 
-                    const weeksArray = Object.values(weeks || {}).sort((a, b) => a.weekNumber - b.weekNumber);
+                    const weeksArray = Object.values(weeks || {}).sort(function(a, b) {
+                        return a.weekNumber - b.weekNumber;
+                    });
                     const stats = {};
 
-                    Object.entries(players || {}).forEach(([playerId, player]) => {
+                    Object.entries(players || {}).forEach(function(entry) {
+                        const playerId = entry[0];
+                        const player = entry[1];
                         let exactMatches = 0;
                         let exactMatchCount = 0;
                         let exactPoints = 0;
@@ -1692,8 +1701,8 @@
                         let resultMatches = 0;
                         let resultMatchCount = 0;
 
-                        weeksArray.forEach(week => {
-                            (week.games || []).forEach(game => {
+                        weeksArray.forEach(function(week) {
+                            (week.games || []).forEach(function(game) {
                                 const weight = game.weight || 1;
 
                                 if (game.result && game.predictions && game.predictions[playerId]) {
@@ -1715,8 +1724,8 @@
                                         }
 
                                         resultMatchCount++;
-                                        const predWinner = pred.homeGoals > pred.awayGoals ? 'home' : (pred.homeGoals < pred.awayGoals ? 'away' : 'draw');
-                                        const resultWinner = game.result.homeGoals > game.result.awayGoals ? 'home' : (game.result.homeGoals < game.result.awayGoals ? 'away' : 'draw');
+                                        const predWinner = pred.homeGoals > pred.awayGoals ? "home" : (pred.homeGoals < pred.awayGoals ? "away" : "draw");
+                                        const resultWinner = game.result.homeGoals > game.result.awayGoals ? "home" : (game.result.homeGoals < game.result.awayGoals ? "away" : "draw");
                                         if (predWinner === resultWinner) {
                                             resultMatches++;
                                         }
@@ -1727,61 +1736,64 @@
 
                         stats[playerId] = {
                             name: player.name,
-                            exactMatches,
-                            exactMatchCount,
+                            exactMatches: exactMatches,
+                            exactMatchCount: exactMatchCount,
                             exactApprovement: exactMatchCount === 0 ? 0 : (exactMatches / exactMatchCount * 100).toFixed(1),
-                            exactPoints,
-                            partialMatches,
-                            partialMatchCount,
+                            exactPoints: exactPoints,
+                            partialMatches: partialMatches,
+                            partialMatchCount: partialMatchCount,
                             partialApprovement: partialMatchCount === 0 ? 0 : (partialMatches / partialMatchCount * 100).toFixed(1),
-                            resultMatches,
-                            resultMatchCount,
+                            resultMatches: resultMatches,
+                            resultMatchCount: resultMatchCount,
                             resultApprovement: resultMatchCount === 0 ? 0 : (resultMatches / resultMatchCount * 100).toFixed(1)
                         };
                     });
 
-                    let html = '';
+                    let html = "";
 
-                    const sortedExact = Object.entries(stats).sort((a, b) => b[1].exactPoints - a[1].exactPoints);
-                    html += `<h3>📊 Tabela 1 - Palpites Exatos</h3>`;
-                    html += `<table><thead><tr><th>Classificação</th><th>Jogador</th><th>Pontos</th><th>Apostas</th><th>Aproveitamento</th></tr></thead><tbody>`;
+                    const sortedExact = Object.entries(stats).sort(function(a, b) { return b[1].exactPoints - a[1].exactPoints; });
+                    html += "<h3>📊 Tabela 1 - Palpites Exatos</h3>";
+                    html += "<table><thead><tr><th>Classificação</th><th>Jogador</th><th>Pontos</th><th>Apostas</th><th>Aproveitamento</th></tr></thead><tbody>";
 
                     let posExact = 1;
-                    sortedExact.forEach(([, pStats], idx) => {
+                    sortedExact.forEach(function(entry, idx) {
+                        const pStats = entry[1];
                         if (idx > 0 && pStats.exactPoints !== sortedExact[idx - 1][1].exactPoints) {
                             posExact = idx + 1;
                         }
-                        html += `<tr><td><strong>${posExact}º</strong></td><td>${escapeFilterHtml(pStats.name)}</td><td><strong>${pStats.exactPoints}</strong></td><td>${pStats.exactMatchCount}</td><td>${pStats.exactApprovement}%</td></tr>`;
+                        html += "<tr><td><strong>" + posExact + "º</strong></td><td>" + escapeFilterHtml(pStats.name) + "</td><td><strong>" + pStats.exactPoints + "</strong></td><td>" + pStats.exactMatchCount + "</td><td>" + pStats.exactApprovement + "%</td></tr>";
                     });
-                    html += `</tbody></table>`;
+                    html += "</tbody></table>";
 
-                    const sortedPartial = Object.entries(stats).sort((a, b) => b[1].partialMatches - a[1].partialMatches);
-                    html += `<h3 style="margin-top:30px;">📊 Tabela 2 - Placar de Gols</h3>`;
-                    html += `<table><thead><tr><th>Classificação</th><th>Jogador</th><th>Pontos</th><th>Apostas</th><th>Aproveitamento</th></tr></thead><tbody>`;
+                    const sortedPartial = Object.entries(stats).sort(function(a, b) { return b[1].partialMatches - a[1].partialMatches; });
+                    html += "<h3 style=\"margin-top:30px;\">📊 Tabela 2 - Placar de Gols</h3>";
+                    html += "<table><thead><tr><th>Classificação</th><th>Jogador</th><th>Pontos</th><th>Apostas</th><th>Aproveitamento</th></tr></thead><tbody>";
 
                     let posPartial = 1;
-                    sortedPartial.forEach(([, pStats], idx) => {
+                    sortedPartial.forEach(function(entry, idx) {
+                        const pStats = entry[1];
                         if (idx > 0 && pStats.partialMatches !== sortedPartial[idx - 1][1].partialMatches) {
                             posPartial = idx + 1;
                         }
-                        html += `<tr><td><strong>${posPartial}º</strong></td><td>${escapeFilterHtml(pStats.name)}</td><td><strong>${pStats.partialMatches}</strong></td><td>${pStats.partialMatchCount}</td><td>${pStats.partialApprovement}%</td></tr>`;
+                        html += "<tr><td><strong>" + posPartial + "º</strong></td><td>" + escapeFilterHtml(pStats.name) + "</td><td><strong>" + pStats.partialMatches + "</strong></td><td>" + pStats.partialMatchCount + "</td><td>" + pStats.partialApprovement + "%</td></tr>";
                     });
-                    html += `</tbody></table>`;
+                    html += "</tbody></table>";
 
-                    const sortedResult = Object.entries(stats).sort((a, b) => b[1].resultMatches - a[1].resultMatches);
-                    html += `<h3 style="margin-top:30px;">📊 Tabela 3 - Resultado (Vitória/Empate)</h3>`;
-                    html += `<table><thead><tr><th>Classificação</th><th>Jogador</th><th>Pontos</th><th>Apostas</th><th>Aproveitamento</th></tr></thead><tbody>`;
+                    const sortedResult = Object.entries(stats).sort(function(a, b) { return b[1].resultMatches - a[1].resultMatches; });
+                    html += "<h3 style=\"margin-top:30px;\">📊 Tabela 3 - Resultado (Vitória/Empate)</h3>";
+                    html += "<table><thead><tr><th>Classificação</th><th>Jogador</th><th>Pontos</th><th>Apostas</th><th>Aproveitamento</th></tr></thead><tbody>";
 
                     let posResult = 1;
-                    sortedResult.forEach(([, pStats], idx) => {
+                    sortedResult.forEach(function(entry, idx) {
+                        const pStats = entry[1];
                         if (idx > 0 && pStats.resultMatches !== sortedResult[idx - 1][1].resultMatches) {
                             posResult = idx + 1;
                         }
-                        html += `<tr><td><strong>${posResult}º</strong></td><td>${escapeFilterHtml(pStats.name)}</td><td><strong>${pStats.resultMatches}</strong></td><td>${pStats.resultMatchCount}</td><td>${pStats.resultApprovement}%</td></tr>`;
+                        html += "<tr><td><strong>" + posResult + "º</strong></td><td>" + escapeFilterHtml(pStats.name) + "</td><td><strong>" + pStats.resultMatches + "</strong></td><td>" + pStats.resultMatchCount + "</td><td>" + pStats.resultApprovement + "%</td></tr>";
                     });
-                    html += `</tbody></table>`;
+                    html += "</tbody></table>";
 
-                    document.getElementById('statisticsContent').innerHTML = html;
+                    document.getElementById("statisticsContent").innerHTML = html;
                 });
             });
         }
@@ -1792,25 +1804,19 @@
         let tableFilterCompetitions = [];
         const excludedFilterCompetitions = new Set();
 
-        function escapeFilterHtml(value) {
-            return String(value ?? '').replace(/[&<>"']/g, character => ({
-                '&': '&', '<': '<', '>': '>', '"': '"', "'": '''
-            })[character]);
-        }
-
         function loadTableFilters() {
-            const onError = () => {
-                document.getElementById('filteredSummary').textContent = 'Não foi possível carregar os dados. Recarregue a página para tentar novamente.';
-                document.querySelector('#filteredClassificationTable tbody').innerHTML = '<tr><td colspan="3">Dados indisponíveis.</td></tr>';
-                document.getElementById('filteredPredictionsList').innerHTML = '';
+            const onError = function() {
+                document.getElementById("filteredSummary").textContent = "Não foi possível carregar os dados. Recarregue a página para tentar novamente.";
+                document.querySelector("#filteredClassificationTable tbody").innerHTML = "<tr><td colspan=\"3\">Dados indisponíveis.</td></tr>";
+                document.getElementById("filteredPredictionsList").innerHTML = "";
             };
 
-            trackListener(getBolaoRef('players'), 'value', snapshot => {
+            trackListener(getBolaoRef("players"), "value", function(snapshot) {
                 tableFiltersPlayers = snapshot.val() || {};
                 renderFilteredTables();
             }, onError);
 
-            trackListener(getBolaoRef('weeks'), 'value', snapshot => {
+            trackListener(getBolaoRef("weeks"), "value", function(snapshot) {
                 tableFiltersWeeks = snapshot.val() || {};
                 updateTableFilterOptions();
                 renderFilteredTables();
@@ -1818,52 +1824,65 @@
         }
 
         function normalizeFilterTeam(value) {
-            return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-                .trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR');
+            if (value === null || value === undefined) return "";
+            return String(value).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+                .trim().replace(/\s+/g, " ").toLocaleLowerCase("pt-BR");
         }
 
         function updateTableFilterOptions() {
             const competitions = new Set();
             const teams = new Map();
             function addTeam(value) {
-                const label = String(value ?? '').trim().replace(/\s+/g, ' ');
+                if (value === null || value === undefined) return;
+                const label = String(value).trim().replace(/\s+/g, " ");
                 const key = normalizeFilterTeam(label);
                 if (!key) return;
                 const current = teams.get(key);
-                const accents = text => (text.normalize('NFD').match(/[\u0300-\u036f]/g) || []).length;
+                const accents = function(text) {
+                    return (text.normalize("NFD").match(/[\u0300-\u036f]/g) || []).length;
+                };
                 if (!current || accents(label) > accents(current)) teams.set(key, label);
             }
-            Object.values(tableFiltersWeeks || {}).forEach(week => {
-                (week.games || []).forEach(game => {
-                    competitions.add(game.competition || '');
+            Object.values(tableFiltersWeeks || {}).forEach(function(week) {
+                (week.games || []).forEach(function(game) {
+                    competitions.add(game.competition || "");
                     addTeam(game.homeTeam);
                     addTeam(game.awayTeam);
                 });
             });
-            tableFilterCompetitions = Array.from(competitions).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+            tableFilterCompetitions = Array.from(competitions).sort(function(a, b) {
+                return a.localeCompare(b, "pt-BR");
+            });
             renderCompetitionFilter();
-            const teamSelect = document.getElementById('filterTeam');
+            const teamSelect = document.getElementById("filterTeam");
             const selectedTeam = normalizeFilterTeam(teamSelect.value);
-            teamSelect.innerHTML = '<option value="">Todos os times</option>';
-            Array.from(teams.entries()).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR')).forEach(([key, label]) => {
-                const option = document.createElement('option');
-                option.value = key;
-                option.textContent = label;
+            teamSelect.innerHTML = "<option value=\"\">Todos os times</option>";
+            Array.from(teams.entries()).sort(function(a, b) {
+                return a[1].localeCompare(b[1], "pt-BR");
+            }).forEach(function(entry) {
+                const option = document.createElement("option");
+                option.value = entry[0];
+                option.textContent = entry[1];
                 teamSelect.appendChild(option);
             });
-            teamSelect.value = teams.has(selectedTeam) ? selectedTeam : '';
+            teamSelect.value = teams.has(selectedTeam) ? selectedTeam : "";
         }
 
         function renderCompetitionFilter() {
-            document.getElementById('filterCompetitionOptions').innerHTML = tableFilterCompetitions.map(competition =>
-                `<label><input type="checkbox" value="${escapeFilterHtml(competition)}" ${excludedFilterCompetitions.has(competition) ? '' : 'checked'} onchange="setCompetitionIncluded(this.value, this.checked)"><span>${escapeFilterHtml(competition || 'Sem competição informada')}</span></label>`
-            ).join('') || '<small>Nenhuma competição cadastrada.</small>';
-            const included = tableFilterCompetitions.filter(competition => !excludedFilterCompetitions.has(competition));
-            document.getElementById('filterCompetitionSummary').textContent =
-                !tableFilterCompetitions.length || included.length === tableFilterCompetitions.length ? 'Todos os campeonatos' :
-                included.length === 0 ? 'Nenhum campeonato selecionado' :
-                included.length === 1 ? (included[0] || 'Sem competição informada') :
-                `${included.length} de ${tableFilterCompetitions.length} campeonatos`;
+            document.getElementById("filterCompetitionOptions").innerHTML = tableFilterCompetitions.map(function(competition) {
+                const checked = excludedFilterCompetitions.has(competition) ? "" : "checked";
+                const labelText = competition || "Sem competição informada";
+                return "<label><input type=\"checkbox\" value=\"" + escapeFilterHtml(competition) + "\" " + checked + " onchange=\"setCompetitionIncluded(this.value, this.checked)\"><span>" + escapeFilterHtml(labelText) + "</span></label>";
+            }).join("") || "<small>Nenhuma competição cadastrada.</small>";
+
+            const included = tableFilterCompetitions.filter(function(competition) {
+                return !excludedFilterCompetitions.has(competition);
+            });
+            document.getElementById("filterCompetitionSummary").textContent =
+                !tableFilterCompetitions.length || included.length === tableFilterCompetitions.length ? "Todos os campeonatos" :
+                included.length === 0 ? "Nenhum campeonato selecionado" :
+                included.length === 1 ? (included[0] || "Sem competição informada") :
+                included.length + " de " + tableFilterCompetitions.length + " campeonatos";
         }
 
         function setCompetitionIncluded(competition, included) {
@@ -1875,30 +1894,39 @@
 
         function setAllCompetitions(included) {
             excludedFilterCompetitions.clear();
-            if (!included) tableFilterCompetitions.forEach(competition => excludedFilterCompetitions.add(competition));
+            if (!included) {
+                tableFilterCompetitions.forEach(function(competition) {
+                    excludedFilterCompetitions.add(competition);
+                });
+            }
             renderCompetitionFilter();
             renderFilteredTables();
         }
 
         function getFilteredWeeks(weeks, filters) {
-            return Object.values(weeks || {}).map(week => ({
-                ...week,
-                games: (week.games || []).filter(game => {
-                    if (filters.excludedCompetitions && filters.excludedCompetitions.has(game.competition || '')) return false;
-                    if (filters.team && normalizeFilterTeam(game.homeTeam) !== normalizeFilterTeam(filters.team) && normalizeFilterTeam(game.awayTeam) !== normalizeFilterTeam(filters.team)) return false;
-                    if ((filters.startDate || filters.endDate) && !game.gameDate) return false;
-                    if (filters.startDate && game.gameDate < filters.startDate) return false;
-                    if (filters.endDate && game.gameDate > filters.endDate) return false;
-                    return true;
-                })
-            })).filter(week => week.games.length).sort((a, b) => b.weekNumber - a.weekNumber);
+            return Object.values(weeks || {}).map(function(week) {
+                return Object.assign({}, week, {
+                    games: (week.games || []).filter(function(game) {
+                        if (filters.excludedCompetitions && filters.excludedCompetitions.has(game.competition || "")) return false;
+                        if (filters.team && normalizeFilterTeam(game.homeTeam) !== normalizeFilterTeam(filters.team) && normalizeFilterTeam(game.awayTeam) !== normalizeFilterTeam(filters.team)) return false;
+                        if ((filters.startDate || filters.endDate) && !game.gameDate) return false;
+                        if (filters.startDate && game.gameDate < filters.startDate) return false;
+                        if (filters.endDate && game.gameDate > filters.endDate) return false;
+                        return true;
+                    })
+                });
+            }).filter(function(week) {
+                return week.games.length > 0;
+            }).sort(function(a, b) {
+                return b.weekNumber - a.weekNumber;
+            });
         }
 
         function clearTableFilters() {
             excludedFilterCompetitions.clear();
             renderCompetitionFilter();
-            ['filterStartDate', 'filterEndDate', 'filterTeam'].forEach(id => {
-                document.getElementById(id).value = '';
+            ["filterStartDate", "filterEndDate", "filterTeam"].forEach(function(id) {
+                document.getElementById(id).value = "";
             });
             renderFilteredTables();
         }
@@ -1907,49 +1935,57 @@
             if (tableFiltersPlayers === null || tableFiltersWeeks === null) return;
             const filters = {
                 excludedCompetitions: excludedFilterCompetitions,
-                startDate: document.getElementById('filterStartDate').value,
-                endDate: document.getElementById('filterEndDate').value,
-                team: document.getElementById('filterTeam').value
+                startDate: document.getElementById("filterStartDate").value,
+                endDate: document.getElementById("filterEndDate").value,
+                team: document.getElementById("filterTeam").value
             };
-            const summary = document.getElementById('filteredSummary');
-            const tbody = document.querySelector('#filteredClassificationTable tbody');
-            const predictionsList = document.getElementById('filteredPredictionsList');
+            const summary = document.getElementById("filteredSummary");
+            const tbody = document.querySelector("#filteredClassificationTable tbody");
+            const predictionsList = document.getElementById("filteredPredictionsList");
             if (filters.startDate && filters.endDate && filters.startDate > filters.endDate) {
-                summary.textContent = 'A data inicial deve ser anterior ou igual à data final.';
-                tbody.innerHTML = '<tr><td colspan="3">Corrija o período selecionado.</td></tr>';
-                predictionsList.innerHTML = '';
+                summary.textContent = "A data inicial deve ser anterior ou igual à data final.";
+                tbody.innerHTML = "<tr><td colspan=\"3\">Corrija o período selecionado.</td></tr>";
+                predictionsList.innerHTML = "";
                 return;
             }
             const filteredWeeks = getFilteredWeeks(tableFiltersWeeks, filters);
-            const games = filteredWeeks.flatMap(week => week.games);
-            const finished = games.filter(game => game.result).length;
-            summary.textContent = `${games.length} jogo(s) encontrado(s): ${finished} com resultado e ${games.length - finished} pendente(s). Pontuação: 1 ponto por placar exato ou 2 pontos em jogos de peso 2.`;
-            const playersList = Object.entries(tableFiltersPlayers).map(([id, player]) => ({ ...player, id }));
+            const games = [];
+            filteredWeeks.forEach(function(w) {
+                (w.games || []).forEach(function(g) { games.push(g); });
+            });
+            const finished = games.filter(function(game) { return Boolean(game.result); }).length;
+            summary.textContent = games.length + " jogo(s) encontrado(s): " + finished + " com resultado e " + (games.length - finished) + " pendente(s). Pontuação: 1 ponto por placar exato ou 2 pontos em jogos de peso 2.";
+
+            const playersList = Object.entries(tableFiltersPlayers).map(function(entry) {
+                return Object.assign({}, entry[1], { id: entry[0] });
+            });
             const classification = calculateClassification(playersList, filteredWeeks);
             let position = 1;
-            tbody.innerHTML = classification.map((player, index) => {
+            tbody.innerHTML = classification.map(function(player, index) {
                 if (index > 0 && player.points !== classification[index - 1].points) position = index + 1;
-                return `<tr><td><strong>${position}º</strong></td><td>${escapeFilterHtml(player.name)}</td><td><strong>${player.points}</strong></td></tr>`;
-            }).join('') || '<tr><td colspan="3">Nenhum jogador cadastrado neste bolão.</td></tr>';
+                return "<tr><td><strong>" + position + "º</strong></td><td>" + escapeFilterHtml(player.name) + "</td><td><strong>" + player.points + "</strong></td></tr>";
+            }).join("") || "<tr><td colspan=\"3\">Nenhum jogador cadastrado neste bolão.</td></tr>";
 
-            predictionsList.innerHTML = filteredWeeks.map(week => {
-                const header = playersList.map(player => `<th>${escapeFilterHtml(player.name)}</th>`).join('');
-                const rows = week.games.map(game => {
-                    const predictions = playersList.map(player => {
+            predictionsList.innerHTML = filteredWeeks.map(function(week) {
+                const header = playersList.map(function(player) {
+                    return "<th>" + escapeFilterHtml(player.name) + "</th>";
+                }).join("");
+                const rows = week.games.map(function(game) {
+                    const predictions = playersList.map(function(player) {
                         const pred = game.predictions && game.predictions[player.id];
                         const hasPred = pred && pred.homeGoals !== null && pred.homeGoals !== undefined && pred.awayGoals !== null && pred.awayGoals !== undefined;
                         const correct = game.result && hasPred && pred.homeGoals === game.result.homeGoals && pred.awayGoals === game.result.awayGoals;
-                        return `<td class="${correct ? 'correct' : ''}">${hasPred ? `${escapeFilterHtml(pred.homeGoals)}x${escapeFilterHtml(pred.awayGoals)}` : '-'}</td>`;
-                    }).join('');
-                    const result = game.result ? `<strong>${escapeFilterHtml(game.result.homeGoals)} x ${escapeFilterHtml(game.result.awayGoals)}</strong>` : '<span style="color:#a0aec0;">Pendente</span>';
-                    return `<tr><td><strong>${escapeFilterHtml(game.homeTeam)} x ${escapeFilterHtml(game.awayTeam)}</strong><br><small style="color:#718096;">${escapeFilterHtml(game.gameDate)} · ${escapeFilterHtml(game.competition)} ${game.weight > 1 ? '(Peso 2)' : ''}</small></td><td>${result}</td>${predictions}</tr>`;
-                }).join('');
-                return `<h3>Semana ${escapeFilterHtml(week.weekNumber)} - ${escapeFilterHtml(week.startDate)} a ${escapeFilterHtml(week.endDate)}</h3><div class="table-responsive"><table class="predictions-table"><thead><tr><th>Jogo</th><th>Resultado</th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`;
-            }).join('') || '<div class="empty-message">Nenhum jogo encontrado para os filtros selecionados.</div>';
+                        return "<td class=\"" + (correct ? "correct" : "") + "\">" + (hasPred ? escapeFilterHtml(pred.homeGoals) + "x" + escapeFilterHtml(pred.awayGoals) : "-") + "</td>";
+                    }).join("");
+                    const result = game.result ? "<strong>" + escapeFilterHtml(game.result.homeGoals) + " x " + escapeFilterHtml(game.result.awayGoals) + "</strong>" : "<span style=\"color:#a0aec0;\">Pendente</span>";
+                    return "<tr><td><strong>" + escapeFilterHtml(game.homeTeam) + " x " + escapeFilterHtml(game.awayTeam) + "</strong><br><small style=\"color:#718096;\">" + escapeFilterHtml(game.gameDate) + " · " + escapeFilterHtml(game.competition) + " " + (game.weight > 1 ? "(Peso 2)" : "") + "</small></td><td>" + result + "</td>" + predictions + "</tr>";
+                }).join("");
+                return "<h3>Semana " + escapeFilterHtml(week.weekNumber) + " - " + escapeFilterHtml(week.startDate) + " a " + escapeFilterHtml(week.endDate) + "</h3><div class=\"table-responsive\"><table class=\"predictions-table\"><thead><tr><th>Jogo</th><th>Resultado</th>" + header + "</tr></thead><tbody>" + rows + "</tbody></table></div>";
+            }).join("") || "<div class=\"empty-message\">Nenhum jogo encontrado para os filtros selecionados.</div>";
         }
 
         // INITIAL LOAD
-        window.addEventListener('load', () => {
+        window.addEventListener("load", function() {
             initBoloesCatalog();
         });
     </script>
